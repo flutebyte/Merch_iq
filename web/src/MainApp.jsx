@@ -1,11 +1,11 @@
-import React, { useState, useCallback } from 'react';
-import { Navigate } from 'react-router-dom';
+import React, { useCallback, useState } from 'react';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import Onboarding from './screens/Onboarding';
 import ImportWizard from './screens/ImportWizard';
 import PhotoCapture from './screens/PhotoCapture';
 import Dashboard from './screens/Dashboard';
 import Inventory from './screens/Inventory';
-import ProductDetail from './screens/ProductDetail';
+import ProductDetailRoute from './screens/ProductDetailRoute';
 import ActionCenter from './screens/ActionCenter';
 import SalesScreen from './screens/SalesScreen';
 import SalesIntelligence from './screens/SalesIntelligence';
@@ -14,126 +14,99 @@ import Sidebar from './components/Sidebar';
 import MobileBottomNav from './components/MobileBottomNav';
 import { useAuth } from './contexts/AuthContext';
 import { useFetch } from './hooks/useApi';
-import { api } from './api/client';
+
+const STAGE_PATH = { onboarding: '/onboarding', import: '/import', photo: '/photo', app: '/dashboard' };
 
 export default function MainApp() {
-  const { isAuthenticated, token } = useAuth();
+  const { isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [appStage, setAppStage] = useState(
     () => localStorage.getItem('inv_appStage') || 'onboarding'
   );
-  const [currentScreen, setCurrentScreen] = useState('dashboard');
-  const [selectedProduct, setSelectedProduct] = useState(null);
+
+  const changeStage = useCallback((stage) => {
+    localStorage.setItem('inv_appStage', stage);
+    setAppStage(stage);
+    navigate(STAGE_PATH[stage], { replace: true });
+  }, [navigate]);
 
   const { data: actionData } = useFetch(
     isAuthenticated && appStage === 'app' ? '/action-queue' : null
   );
   const actionCount = actionData?.total || 0;
 
-  // Must be before any conditional return (Rules of Hooks)
-  const handleNavigateToProduct = useCallback(async (productId) => {
-    try {
-      const p = await api.get(`/products/${productId}`, token);
-      const lots = p.stockLots || [];
-      const totalQty = lots.reduce((s, l) => s + (l.quantity || 0), 0);
-      const hasConflict = lots.some(l => l.confidenceState === 'conflict_detected');
-      const hasVerified = lots.some(l => ['count_verified', 'sales_reconciled'].includes(l.confidenceState));
-      const status = hasConflict ? 'unverified' : hasVerified ? 'verified' : 'draft';
-      setSelectedProduct({
-        ...p,
-        name: p.name || 'Unnamed product',
-        category: p.category || 'Uncategorized',
-        status,
-        missingDetails: [
-          ...(!p.name ? ['name'] : []),
-          ...(!p.sellingPrice ? ['price'] : []),
-          ...(!totalQty && lots.length > 0 ? ['quantity'] : []),
-        ],
-        quantity: totalQty || null,
-        price: p.sellingPrice ? parseFloat(p.sellingPrice) : null,
-        isDeadStock: totalQty > 0 && !p.sellingPrice && status !== 'verified',
-        daysUnmoved: p.daysUnmoved ?? null,
-      });
-      setCurrentScreen('product');
-    } catch {
-      setCurrentScreen('inventory');
-    }
-  }, [token]);
+  const handleNavigate = (screen) => {
+    if (screen === 'photo') { changeStage('photo'); return; }
+    navigate(`/${screen}`);
+  };
 
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
-  const changeStage = (stage) => {
-    localStorage.setItem('inv_appStage', stage);
-    setAppStage(stage);
-  };
-
-  const handleNavigate = (screen) => {
-    setSelectedProduct(null);
-    setCurrentScreen(screen);
-    if (screen === 'photo') changeStage('photo');
-  };
-
-  const handleSelectProduct = (product) => {
-    setSelectedProduct(product);
-    setCurrentScreen('product');
-  };
-
-  if (appStage === 'onboarding') {
-    const handleOnboardingComplete = (action) => {
-      if (action === 'import' || action === 'erp') changeStage('import');
-      else changeStage('photo');
-    };
-    return <Onboarding onComplete={handleOnboardingComplete} />;
-  }
-
-  if (appStage === 'import') {
+  if (appStage !== 'app') {
     return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
-        <ImportWizard onComplete={() => { changeStage('app'); setCurrentScreen('dashboard'); }} />
-      </div>
+      <Routes>
+        <Route
+          path="onboarding"
+          element={
+            <Onboarding
+              onComplete={(action) => changeStage(action === 'import' || action === 'erp' ? 'import' : 'photo')}
+            />
+          }
+        />
+        <Route
+          path="import"
+          element={
+            <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+              <ImportWizard onComplete={() => changeStage('app')} />
+            </div>
+          }
+        />
+        <Route
+          path="photo"
+          element={
+            <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+              <PhotoCapture onComplete={() => changeStage('app')} />
+            </div>
+          }
+        />
+        <Route path="*" element={<Navigate to={STAGE_PATH[appStage]} replace />} />
+      </Routes>
     );
   }
 
-  if (appStage === 'photo') {
-    return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
-        <PhotoCapture onComplete={() => { changeStage('app'); setCurrentScreen('dashboard'); }} />
-      </div>
-    );
-  }
-
-  const sidebarCurrent = selectedProduct ? 'inventory' : currentScreen;
+  const current = location.pathname.split('/')[1] || 'dashboard';
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh' }}>
       <Sidebar
-        current={sidebarCurrent}
+        current={current}
         onNavigate={handleNavigate}
         onReset={() => changeStage('onboarding')}
       />
       <main style={{ flex: 1, overflowY: 'auto', background: 'var(--bg)' }}>
-        {currentScreen === 'dashboard' && <Dashboard onNavigate={handleNavigate} />}
-        {currentScreen === 'inventory' && !selectedProduct && (
-          <Inventory onSelectProduct={handleSelectProduct} onNavigate={handleNavigate} />
-        )}
-        {currentScreen === 'product' && selectedProduct && (
-          <ProductDetail
-            product={selectedProduct}
-            onBack={() => { setSelectedProduct(null); setCurrentScreen('inventory'); }}
-            onUpdate={() => handleNavigateToProduct(selectedProduct.id)}
+        <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="dashboard" element={<Dashboard onNavigate={handleNavigate} />} />
+          <Route
+            path="inventory"
+            element={<Inventory onSelectProduct={(p) => navigate(`/inventory/${p.id}`)} onNavigate={handleNavigate} />}
           />
-        )}
-        {currentScreen === 'actions' && (
-          <ActionCenter onNavigate={handleNavigate} onSelectProduct={handleNavigateToProduct} />
-        )}
-        {currentScreen === 'sales' && <SalesScreen onNavigate={handleNavigate} />}
-        {currentScreen === 'sales-intelligence' && <SalesIntelligence onNavigate={handleNavigate} />}
-        {(currentScreen === 'settings' || currentScreen === 'integrations') && (
-          <Settings key={currentScreen} initialTab={currentScreen === 'integrations' ? 'integrations' : undefined} />
-        )}
+          <Route path="inventory/:productId" element={<ProductDetailRoute />} />
+          <Route
+            path="actions"
+            element={<ActionCenter onNavigate={handleNavigate} onSelectProduct={(id) => navigate(`/inventory/${id}`)} />}
+          />
+          <Route path="sales" element={<SalesScreen onNavigate={handleNavigate} />} />
+          <Route path="sales-intelligence" element={<SalesIntelligence onNavigate={handleNavigate} />} />
+          <Route path="settings" element={<Settings key="settings" />} />
+          <Route path="integrations" element={<Settings key="integrations" initialTab="integrations" />} />
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
         <div className="mobile-nav-spacer" />
       </main>
       <MobileBottomNav
-        current={sidebarCurrent}
+        current={current}
         onNavigate={handleNavigate}
         actionCount={actionCount}
       />
