@@ -147,7 +147,7 @@ export default function Onboarding({ onComplete }) {
             fontSize: 15, fontWeight: 700, color: 'var(--text-primary)',
             letterSpacing: '-0.01em',
           }}>
-            Inventory OS
+            Merch IQ
           </span>
         </div>
 
@@ -213,10 +213,7 @@ export default function Onboarding({ onComplete }) {
         borderTop: '1px solid var(--border)',
       }}>
         <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-          "Finally stopped losing money to dead stock. The confidence scoring alone saved us ₹2L in one quarter."
-        </p>
-        <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 8, fontWeight: 500 }}>
-          — Priya M., boutique owner, Surat
+          Built for small shops and online sellers who track stock in notebooks and spreadsheets.
         </p>
       </div>
     </div>

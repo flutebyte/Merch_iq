@@ -19,7 +19,7 @@ function mapProduct(p) {
     missingDetails: [
       ...(!p.name ? ['name'] : []),
       ...(!p.sellingPrice ? ['price'] : []),
-      ...(!totalQty && lots.length > 0 ? ['quantity'] : []),
+      ...(!lots.some(l => l.quantity != null) && lots.length > 0 ? ['quantity'] : []),
     ],
     quantity: totalQty || null,
     price: p.sellingPrice ? parseFloat(p.sellingPrice) : null,

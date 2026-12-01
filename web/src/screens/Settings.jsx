@@ -1307,7 +1307,7 @@ function SystemPane() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <Card title="App Information">
-        <Row label="Version" desc="Adaptive Inventory BI">
+        <Row label="Version" desc="Merch IQ">
           <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>v0.9.0</span>
         </Row>
         <Row label="API" desc="Backend service">

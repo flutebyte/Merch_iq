@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Filter, Plus, Camera, ChevronRight, ChevronLeft, Package, Download } from 'lucide-react';
+import { Search, Filter, Plus, Camera, ChevronRight, ChevronLeft, Package, Download, Upload } from 'lucide-react';
 import { useFetch } from '../hooks/useApi';
 import { isDeadStock as deadStockCheck, idleDays } from '../utils/deadStock';
 import { useToast } from '../contexts/ToastContext';
@@ -43,9 +43,13 @@ function mapProduct(p) {
     quantity: qtyKnown ? totalQty : null,
     price: p.sellingPrice ? parseFloat(p.sellingPrice) : null,
     isDeadStock,
+    isLowStock: qtyKnown && totalQty <= LOW_STOCK_THRESHOLD,
     daysUnmoved: idleDays(p),
   };
 }
+
+// Units at or below this count as "low stock" (reorder soon).
+const LOW_STOCK_THRESHOLD = 5;
 
 export default function Inventory({ onSelectProduct, onNavigate }) {
   const [search, setSearch] = useState('');
@@ -58,7 +62,8 @@ export default function Inventory({ onSelectProduct, onNavigate }) {
   const allProducts = (rawProducts || []).map(mapProduct);
 
   const categories = ['all', ...new Set(allProducts.map(p => p.category))];
-  const statuses = ['all', 'verified', 'unverified', 'draft'];
+  const statuses = ['all', 'low', 'verified', 'unverified', 'draft'];
+  const statusLabel = { low: 'Low stock' };
 
   const filtered = allProducts.filter(p => {
     const q = search.toLowerCase();
@@ -67,7 +72,7 @@ export default function Inventory({ onSelectProduct, onNavigate }) {
       || (p.sku && p.sku.toLowerCase().includes(q))
       || (p.size && p.size.toLowerCase().includes(q))
       || (p.color && p.color.toLowerCase().includes(q));
-    const matchStatus = statusFilter === 'all' || p.status === statusFilter;
+    const matchStatus = statusFilter === 'all' || (statusFilter === 'low' ? p.isLowStock : p.status === statusFilter);
     const matchCat = categoryFilter === 'all' || p.category === categoryFilter;
     return matchSearch && matchStatus && matchCat;
   });
@@ -82,6 +87,7 @@ export default function Inventory({ onSelectProduct, onNavigate }) {
 
   const stats = {
     all:        allProducts.length,
+    low:        allProducts.filter(p => p.isLowStock).length,
     verified:   allProducts.filter(p => p.status === 'verified').length,
     unverified: allProducts.filter(p => p.status === 'unverified').length,
     draft:      allProducts.filter(p => p.status === 'draft').length,
@@ -118,6 +124,9 @@ export default function Inventory({ onSelectProduct, onNavigate }) {
           <button className="btn btn-ghost" onClick={() => onNavigate('photo')}>
             <Camera size={14} /> Add via photo
           </button>
+          <button className="btn btn-ghost" onClick={() => onNavigate('import')} title="Upload a CSV or Excel stock sheet">
+            <Upload size={14} /> Import file
+          </button>
           <button className="btn btn-primary" onClick={() => onNavigate('photo')}>
             <Plus size={14} /> Add product
           </button>
@@ -137,7 +146,7 @@ export default function Inventory({ onSelectProduct, onNavigate }) {
               border: statusFilter === s ? '1px solid var(--border2)' : '1px solid transparent',
             }}
           >
-            {s.charAt(0).toUpperCase() + s.slice(1)}
+            {statusLabel[s] || s.charAt(0).toUpperCase() + s.slice(1)}
             <span style={{ marginLeft: 6, fontFamily: 'var(--font-mono)', fontSize: 10, opacity: 0.7 }}>{stats[s]}</span>
           </button>
         ))}
@@ -269,8 +278,8 @@ export default function Inventory({ onSelectProduct, onNavigate }) {
                   {p.sku || '—'}
                 </td>
                 <td style={{ padding: '14px 16px', fontSize: 12, color: 'var(--text-secondary)' }}>{p.category}</td>
-                <td style={{ padding: '14px 16px', fontFamily: 'var(--font-mono)', fontSize: 12, color: p.quantity != null ? 'var(--text-primary)' : 'var(--warning)' }}>
-                  {p.quantity ?? '?'}
+                <td style={{ padding: '14px 16px', fontFamily: 'var(--font-mono)', fontSize: 12, color: p.isLowStock ? 'var(--danger)' : p.quantity != null ? 'var(--text-primary)' : 'var(--warning)', fontWeight: p.isLowStock ? 700 : 400 }}>
+                  {p.quantity ?? '?'}{p.isLowStock && p.quantity === 0 ? ' · out' : ''}
                 </td>
                 <td style={{ padding: '14px 16px', fontFamily: 'var(--font-mono)', fontSize: 12, color: p.price != null ? 'var(--text-primary)' : 'var(--warning)' }}>
                   {fmt(p.price)}

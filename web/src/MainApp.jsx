@@ -93,6 +93,7 @@ export default function MainApp() {
             element={<Inventory onSelectProduct={(p) => navigate(`/inventory/${p.id}`)} onNavigate={handleNavigate} />}
           />
           <Route path="inventory/:productId" element={<ProductDetailRoute />} />
+          <Route path="import" element={<ImportWizard onComplete={() => navigate('/inventory')} />} />
           <Route
             path="actions"
             element={<ActionCenter onNavigate={handleNavigate} onSelectProduct={(id) => navigate(`/inventory/${id}`)} />}

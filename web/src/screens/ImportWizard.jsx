@@ -149,14 +149,42 @@ export default function ImportWizard({ onComplete }) {
     reader.readAsText(file);
   };
 
+  // Excel: read the first sheet, turn it into CSV text, and reuse the CSV pipeline.
+  const loadExcelFile = (file) => {
+    setFileError(null);
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const XLSX = await import('xlsx');
+        const wb = XLSX.read(e.target.result, { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const text = XLSX.utils.sheet_to_csv(sheet);
+        const { headers, rows } = parseCsv(text);
+        if (headers.length === 0 || rows.length === 0) {
+          setFileError('That Excel sheet looks empty. Put a header row and your products on the first sheet.');
+          return;
+        }
+        setParsed({ headers, rows });
+        setMapping(guessMapping(headers));
+        setIsDemo(false);
+        setFileName(file.name);
+        setStep(1);
+      } catch {
+        setFileError('Could not read that Excel file. Try saving it again as .xlsx or export it as CSV.');
+      }
+    };
+    reader.onerror = () => setFileError('Could not read that file.');
+    reader.readAsArrayBuffer(file);
+  };
+
   const handleFile = (file) => {
     if (!file) return;
     if (file.name.match(/\.(xlsx|xls)$/i)) {
-      setFileError('Excel files aren’t supported yet — in Excel or Google Sheets, use "Save As / Export" and choose CSV, then upload that instead.');
+      loadExcelFile(file);
       return;
     }
     if (!file.name.match(/\.(csv|txt)$/i)) {
-      setFileError('Please upload a CSV file.');
+      setFileError('Please upload a CSV or Excel (.xlsx) file.');
       return;
     }
     loadCsvFile(file);
@@ -272,7 +300,7 @@ export default function ImportWizard({ onComplete }) {
           >
             <FileSpreadsheet size={40} color={dragging ? 'var(--accent)' : 'var(--text-muted)'} style={{ marginBottom: 16 }} />
             <p style={{ color: 'var(--text-primary)', fontWeight: 500, marginBottom: 8 }}>Drop your file here</p>
-            <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 20 }}>CSV — up to {MAX_IMPORT_ROWS} rows (Excel not yet supported)</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 20 }}>CSV or Excel (.xlsx) — up to {MAX_IMPORT_ROWS} rows</p>
             <label style={{ cursor: 'pointer' }}>
               <input type="file" accept=".csv,.txt,.xlsx,.xls" onChange={handleFileInput} style={{ display: 'none' }} />
               <span className="btn btn-ghost">Browse files</span>

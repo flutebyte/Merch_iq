@@ -56,6 +56,8 @@ export default function ProductDetail({ product, onBack, onUpdate }) {
   // Add variant
   const [addingLot, setAddingLot]             = useState(false);
   const [newLot, setNewLot]                   = useState({ color: '', quantity: '' });
+  const [restockQty, setRestockQty]           = useState('');
+  const [restocking, setRestocking]           = useState(false);
   const [addingLotSaving, setAddingLotSaving] = useState(false);
 
   // Local lots so UI updates instantly without waiting for re-fetch
@@ -200,6 +202,32 @@ export default function ProductDetail({ product, onBack, onUpdate }) {
       setSaveError(err.message || 'Failed to add variant.');
     } finally {
       setAddingLotSaving(false);
+    }
+  };
+
+  // ── Restock (add units to existing stock) ────────────────────────────────────
+  const handleRestock = async () => {
+    const add = parseInt(restockQty, 10);
+    if (isNaN(add) || add <= 0) { setSaveError('Enter how many units arrived (1 or more).'); return; }
+    setRestocking(true);
+    setSaveError(null);
+    try {
+      if (localLots.length === 0) {
+        const created = await post('/stock-lots', { productId: product.id, quantity: add, source: 'manual_entry' });
+        setLocalLots([created]);
+      } else {
+        const lot = localLots[0];
+        const next = (lot.quantity || 0) + add;
+        await patch(`/stock-lots/${lot.id}`, { quantity: next, notes: lot.notes });
+        setLocalLots(prev => prev.map(l => l.id === lot.id ? { ...l, quantity: next } : l));
+      }
+      setRestockQty('');
+      window.dispatchEvent(new CustomEvent('inv:mutation'));
+      if (onUpdate) onUpdate();
+    } catch (err) {
+      setSaveError(err.message || 'Failed to add stock.');
+    } finally {
+      setRestocking(false);
     }
   };
 
@@ -397,6 +425,16 @@ export default function ProductDetail({ product, onBack, onUpdate }) {
           </div>
           {localLots.length > 1 && (
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{localLots.length} variants · edit below</div>
+          )}
+          {localLots.length <= 1 && (
+            <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+              <input type="number" min="1" value={restockQty} onChange={e => setRestockQty(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleRestock(); }}
+                placeholder="New stock arrived" aria-label="Units to add" style={{ ...S.input, minWidth: 0 }} />
+              <button className="btn btn-primary" style={S.saveBtn} disabled={restocking || !restockQty} onClick={handleRestock}>
+                {restocking ? <Loader size={12} style={S.spin} /> : '+ Add'}
+              </button>
+            </div>
           )}
         </div>
 

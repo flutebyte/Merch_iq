@@ -15,7 +15,8 @@ function mapProduct(p) {
   const missingDetails = [];
   if (!p.name) missingDetails.push('name');
   if (!p.sellingPrice) missingDetails.push('price');
-  if (!totalQty && lots.length > 0) missingDetails.push('quantity');
+  // 0 is a real answer (out of stock); only a null quantity means "we don't know".
+  if (!lots.some(l => l.quantity != null) && lots.length > 0) missingDetails.push('quantity');
   const isDeadStock = deadStockCheck(p, totalQty);
   const stuckValue = isDeadStock && p.costPrice ? totalQty * parseFloat(p.costPrice) : null;
   return { ...p, status, missingDetails, quantity: totalQty || null, price: p.sellingPrice ? parseFloat(p.sellingPrice) : null, isDeadStock, daysUnmoved: idleDays(p), stuckValue };
@@ -29,41 +30,36 @@ const fmt = (n) => {
 };
 
 const METRIC_CARD_THEMES = {
-  danger:  { bg: 'var(--danger-dim)',  border: 'rgba(248,113,113,0.22)', numColor: 'var(--danger)',  iconBg: 'rgba(248,113,113,0.14)' },
-  success: { bg: 'var(--success-dim)', border: 'rgba(52,211,153,0.22)',  numColor: 'var(--success)', iconBg: 'rgba(52,211,153,0.14)' },
-  warning: { bg: 'var(--warning-dim)', border: 'rgba(251,191,36,0.22)',  numColor: 'var(--warning)', iconBg: 'rgba(251,191,36,0.14)' },
-  accent:  { bg: 'var(--accent-dim)',  border: 'var(--accent-border)',   numColor: 'var(--accent)',  iconBg: 'rgba(99,102,241,0.14)' },
+  danger:  { stripe: 'var(--danger)',  numColor: 'var(--danger)' },
+  success: { stripe: 'var(--success)', numColor: 'var(--success)' },
+  warning: { stripe: 'var(--warning)', numColor: 'var(--warning)' },
+  accent:  { stripe: 'var(--accent)',  numColor: 'var(--text-primary)' },
 };
 
+// Flat card: white surface, thin status stripe on the left, no icon chip or glow.
 function MetricCard({ icon: Icon, label, value, sub, theme = 'accent', onClick }) {
   const t = METRIC_CARD_THEMES[theme];
   return (
     <button
       onClick={onClick}
       style={{
-        background: t.bg, border: `1px solid ${t.border}`,
-        borderRadius: 'var(--radius-lg)', padding: '20px',
+        background: 'var(--surface)', border: '1px solid var(--border)',
+        borderLeft: `4px solid ${t.stripe}`,
+        borderRadius: 'var(--radius)', padding: '16px 18px',
         textAlign: 'left', cursor: onClick ? 'pointer' : 'default',
-        transition: 'box-shadow 0.15s ease, transform 0.1s ease',
+        transition: 'box-shadow 0.15s ease',
         width: '100%', boxShadow: 'var(--shadow-sm)',
       }}
-      onMouseEnter={e => { if (onClick) { e.currentTarget.style.boxShadow = 'var(--shadow-md)'; e.currentTarget.style.transform = 'translateY(-1px)'; } }}
-      onMouseLeave={e => { e.currentTarget.style.boxShadow = 'var(--shadow-sm)'; e.currentTarget.style.transform = 'translateY(0)'; }}
+      onMouseEnter={e => { if (onClick) e.currentTarget.style.boxShadow = 'var(--shadow-md)'; }}
+      onMouseLeave={e => { e.currentTarget.style.boxShadow = 'var(--shadow-sm)'; }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-        <div style={{
-          width: 36, height: 36, borderRadius: 8, background: t.iconBg,
-          display: 'flex', alignItems: 'center', justifyContent: 'center'
-        }}>
-          <Icon size={16} color={t.numColor} />
-        </div>
-        {onClick && <ArrowRight size={14} color={t.numColor} style={{ opacity: 0.6 }} />}
+      <div style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Icon size={13} color="var(--text-muted)" /> {label}
       </div>
-      <div style={{ fontSize: 30, fontWeight: 700, color: t.numColor, lineHeight: 1, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
+      <div style={{ fontSize: 28, fontWeight: 700, color: t.numColor, lineHeight: 1, fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.02em' }}>
         {value}
       </div>
-      <div style={{ fontSize: 13, color: 'var(--text-primary)', fontWeight: 500, marginTop: 6 }}>{label}</div>
-      {sub && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{sub}</div>}
+      {sub && <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>{sub}</div>}
     </button>
   );
 }
@@ -304,7 +300,7 @@ export default function Dashboard({ onNavigate }) {
       </div>
 
       {/* Two columns: Action Center preview + Dead Stock preview */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14, marginBottom: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14, marginBottom: 14 }}>
         {/* Action Center preview */}
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
