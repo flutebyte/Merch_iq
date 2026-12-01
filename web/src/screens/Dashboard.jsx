@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { TrendingDown, AlertTriangle, ClipboardList, ArrowRight, TrendingUp, Package, Eye, Activity } from 'lucide-react';
 import { useFetch } from '../hooks/useApi';
+import { isDeadStock as deadStockCheck, idleDays } from '../utils/deadStock';
 import { useLocalPref } from '../hooks/useLocalPref';
 import { useAuth } from '../contexts/AuthContext';
 import { useBrand } from '../contexts/BrandContext';
@@ -15,9 +16,9 @@ function mapProduct(p) {
   if (!p.name) missingDetails.push('name');
   if (!p.sellingPrice) missingDetails.push('price');
   if (!totalQty && lots.length > 0) missingDetails.push('quantity');
-  const isDeadStock = totalQty > 0 && !p.sellingPrice && status !== 'verified';
+  const isDeadStock = deadStockCheck(p, totalQty);
   const stuckValue = isDeadStock && p.costPrice ? totalQty * parseFloat(p.costPrice) : null;
-  return { ...p, status, missingDetails, quantity: totalQty || null, price: p.sellingPrice ? parseFloat(p.sellingPrice) : null, isDeadStock, stuckValue };
+  return { ...p, status, missingDetails, quantity: totalQty || null, price: p.sellingPrice ? parseFloat(p.sellingPrice) : null, isDeadStock, daysUnmoved: idleDays(p), stuckValue };
 }
 
 const fmt = (n) => {
@@ -102,7 +103,7 @@ export default function Dashboard({ onNavigate }) {
   const topActions   = actionTasks.slice(0, 4);
   const confidence   = confidenceData?.score ?? null;
 
-  const atRisk         = products.filter(p => p.missingDetails.length > 0 || p.status !== 'verified').length;
+  const atRisk         = products.filter(p => p.missingDetails.length > 0 || p.status === 'unverified').length;
   const deadStockItems = products.filter(p => p.isDeadStock);
   const deadStockValue = deadStockItems.filter(p => p.stuckValue).reduce((s, p) => s + p.stuckValue, 0);
   const deadStockCount = deadStockItems.length;
@@ -247,7 +248,8 @@ export default function Dashboard({ onNavigate }) {
         <MetricCard
           icon={TrendingDown} theme="warning"
           label="Dead Stock" value={deadStockCount}
-          sub={deadStockValue > 0 ? `${fmt(deadStockValue)} recoverable` : 'No cost price set'}
+          sub={deadStockValue > 0 ? `${fmt(deadStockValue)} recoverable`
+            : deadStockCount > 0 ? 'Add cost prices to see value' : 'Nothing unsold for 60+ days'}
           onClick={() => onNavigate('actions')}
         />
         <MetricCard
@@ -376,7 +378,7 @@ export default function Dashboard({ onNavigate }) {
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
                   {p.stuckValue
                     ? <div style={{ fontSize: 12, color: 'var(--warning)', fontWeight: 600 }}>{fmt(p.stuckValue)}</div>
-                    : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>price missing</div>
+                    : <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{p.daysUnmoved}d unsold · add cost price</div>
                   }
                 </div>
               </div>

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import ProductDetail from './ProductDetail';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../api/client';
+import { isDeadStock as deadStockCheck, idleDays } from '../utils/deadStock';
 
 function mapProduct(p) {
   const lots = p.stockLots || [];
@@ -22,8 +23,8 @@ function mapProduct(p) {
     ],
     quantity: totalQty || null,
     price: p.sellingPrice ? parseFloat(p.sellingPrice) : null,
-    isDeadStock: totalQty > 0 && !p.sellingPrice && status !== 'verified',
-    daysUnmoved: p.daysUnmoved ?? null,
+    isDeadStock: deadStockCheck(p, totalQty),
+    daysUnmoved: idleDays(p),
   };
 }
 

@@ -114,9 +114,11 @@ function AddSaleModal({ products, onClose, onSuccess }) {
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const [stockWarning, setStockWarning] = useState('');
+
+  const submitSale = async (force) => {
     setError('');
+    setStockWarning('');
     if (!form.productId) { setError('Select a product'); return; }
     if (!form.quantity || +form.quantity <= 0) { setError('Enter a valid quantity'); return; }
     try {
@@ -127,12 +129,22 @@ function AddSaleModal({ products, onClose, onSuccess }) {
         date: form.date,
         channel: form.channel || null,
         notes: form.notes || null,
+        ...(force ? { force: true } : {}),
       });
       window.dispatchEvent(new Event('inv:mutation'));
       onSuccess();
     } catch (err) {
-      setError(err.message || 'Failed to record sale');
+      if (err.data?.error === 'insufficient_stock') {
+        setStockWarning(err.data.message);
+        return;
+      }
+      setError(err.data?.error || err.message || 'Failed to record sale');
     }
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    submitSale(false);
   };
 
   const inputStyle = {
@@ -192,6 +204,14 @@ function AddSaleModal({ products, onClose, onSuccess }) {
             </div>
           </div>
           {error && <div style={{ fontSize: 12, color: 'var(--danger)' }}>{error}</div>}
+          {stockWarning && (
+            <div style={{ fontSize: 12, color: 'var(--warning)', background: 'var(--surface2)', border: '1px solid var(--border2)', borderRadius: 'var(--radius)', padding: 10 }}>
+              {stockWarning} Is your stock count out of date?
+              <div style={{ marginTop: 8 }}>
+                <button type="button" className="btn btn-ghost" disabled={loading} onClick={() => submitSale(true)}>Record anyway</button>
+              </div>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
             <button type="button" className="btn btn-ghost" onClick={onClose} style={{ flex: 1, justifyContent: 'center' }}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={loading} style={{ flex: 2, justifyContent: 'center' }}>
@@ -313,6 +333,10 @@ export default function SalesScreen({ onNavigate }) {
 
   const { data: productsData } = useFetch('/products');
   const { data, loading, error, refetch } = useFetch(`/analytics/order-sales?days=${period}`);
+  // Sales the owner typed in by hand (Instagram, WhatsApp, walk-ins…) — these aren't marketplace orders.
+  const { data: manualData } = useFetch('/sales-records?limit=100');
+  const cutoff = Date.now() - period * 24 * 60 * 60 * 1000;
+  const manualSales = (manualData?.records || []).filter(r => new Date(r.date).getTime() >= cutoff);
 
   const orders   = data?.orders   || [];
   const trend    = data?.trend    || [];
@@ -365,7 +389,7 @@ export default function SalesScreen({ onNavigate }) {
           Failed to load sales.{' '}
           <button onClick={refetch} style={{ textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--danger)', fontSize: 13 }}>Retry</button>
         </div>
-      ) : orders.length === 0 ? (
+      ) : orders.length === 0 && manualSales.length > 0 ? null : orders.length === 0 ? (
         <div className="empty-state">
           <TrendingUp size={32} style={{ opacity: 0.3 }} />
           <h3>No sales yet</h3>
@@ -458,6 +482,34 @@ export default function SalesScreen({ onNavigate }) {
             )}
           </div>
         </>
+      )}
+
+      {!loading && !error && manualSales.length > 0 && (
+        <div className="card" style={{ padding: 0, marginTop: orders.length > 0 ? 20 : 0 }}>
+          <div style={{ padding: '12px 14px', fontSize: 13, fontWeight: 600, borderBottom: '1px solid var(--border)' }}>
+            Manual sales <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>· {manualSales.length} in the last {period} days</span>
+          </div>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--surface2)' }}>
+                {['Product', 'Qty', 'Price', 'Channel', 'Date'].map(h => (
+                  <th key={h} style={{ padding: '10px 14px', textAlign: 'left', fontSize: 11, color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {manualSales.map(r => (
+                <tr key={r.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 500 }}>{r.product?.name || r.product?.sku || '—'}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--text-secondary)' }}>{r.quantity}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--success)' }}>{r.price ? fmt(parseFloat(r.price) * r.quantity) : '—'}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 12, textTransform: 'capitalize', color: 'var(--text-secondary)' }}>{r.channel || 'direct'}</td>
+                  <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-muted)' }}>{fmtDate(r.date)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {showModal && (

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, Plus, Camera, ChevronRight, ChevronLeft, Package, Download } from 'lucide-react';
 import { useFetch } from '../hooks/useApi';
+import { isDeadStock as deadStockCheck, idleDays } from '../utils/deadStock';
 import { useToast } from '../contexts/ToastContext';
 import { toCsv, downloadCsv } from '../utils/csv';
 
@@ -29,18 +30,20 @@ function mapProduct(p) {
   const missingDetails = [];
   if (!p.name) missingDetails.push('name');
   if (!p.sellingPrice) missingDetails.push('price');
-  if (!totalQty && lots.length > 0) missingDetails.push('quantity');
-  const isDeadStock = totalQty > 0 && !p.sellingPrice && status !== 'verified';
+  // 0 is a real answer (out of stock); only a null quantity means "we don't know".
+  const qtyKnown = lots.some(l => l.quantity != null);
+  if (!qtyKnown && lots.length > 0) missingDetails.push('quantity');
+  const isDeadStock = deadStockCheck(p, totalQty);
   return {
     ...p,
     name: p.name || 'Unnamed product',
     category: p.category || 'Uncategorized',
     status,
     missingDetails,
-    quantity: totalQty || null,
+    quantity: qtyKnown ? totalQty : null,
     price: p.sellingPrice ? parseFloat(p.sellingPrice) : null,
     isDeadStock,
-    daysUnmoved: p.daysUnmoved ?? null,
+    daysUnmoved: idleDays(p),
   };
 }
 

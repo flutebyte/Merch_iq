@@ -10,12 +10,18 @@ const DEMO_ROWS = [
   { name: 'Oversized Tee', sku: 'OT-014', qty: '35', price: '950', category: 'Tops' },
 ];
 
-const FIELDS = ['name', 'sku', 'qty', 'price', 'category', 'size', 'color'];
+// costPrice must come before price so a "Cost Price" column isn't grabbed by the generic "price" guess.
+const FIELDS = ['name', 'sku', 'qty', 'costPrice', 'price', 'category', 'size', 'color'];
+const FIELD_LABELS = { costPrice: 'cost price', price: 'selling price' };
+const fieldLabel = (f) => FIELD_LABELS[f] || f;
+// A quantity is only usable if it's a whole number >= 0 (0 = out of stock, a real answer).
+const isValidQty = (v) => /^\d+$/.test(String(v ?? '').trim());
 // Keywords used to auto-guess which uploaded column maps to which field.
 const FIELD_GUESSES = {
   name: ['name', 'product', 'title', 'item'],
   sku: ['sku', 'code', 'style'],
   qty: ['qty', 'quantity', 'stock', 'units'],
+  costPrice: ['cost', 'purchase', 'buying', 'wholesale'],
   price: ['price', 'mrp', 'rate', 'amount'],
   category: ['category', 'type'],
   size: ['size'],
@@ -81,7 +87,10 @@ function applyMapping(headers, rows, mapping) {
       sku: fieldIndex.sku !== undefined ? cells[fieldIndex.sku] : '',
       qty: fieldIndex.qty !== undefined ? cells[fieldIndex.qty] : '',
       price: fieldIndex.price !== undefined ? cells[fieldIndex.price] : '',
+      costPrice: fieldIndex.costPrice !== undefined ? cells[fieldIndex.costPrice] : '',
       category: fieldIndex.category !== undefined ? cells[fieldIndex.category] : '',
+      size: fieldIndex.size !== undefined ? cells[fieldIndex.size] : '',
+      color: fieldIndex.color !== undefined ? cells[fieldIndex.color] : '',
     }))
     .filter(r => (r.name || '').trim() || (r.sku || '').trim());
 }
@@ -96,15 +105,26 @@ export default function ImportWizard({ onComplete }) {
   const [mapping, setMapping] = useState({});
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState(null);
+  const [importFailures, setImportFailures] = useState([]);
+  const [importedCount, setImportedCount] = useState(0);
   const { post } = useApiRequest();
 
   const columns = isDemo ? ['Product Name', 'SKU', 'Quantity', 'Price', 'Category'] : (parsed?.headers || []);
   const previewRows = isDemo ? DEMO_ROWS : applyMapping(parsed?.headers || [], parsed?.rows || [], mapping);
   const truncated = previewRows.length > MAX_IMPORT_ROWS;
   const importRows = truncated ? previewRows.slice(0, MAX_IMPORT_ROWS) : previewRows;
-  const rowStatus = (r) => (r.name && r.sku && r.qty && r.price) ? 'ok' : 'warning';
+  const rowStatus = (r) => (r.name && r.sku && isValidQty(r.qty) && r.price) ? 'ok' : 'warning';
   const warnings = importRows.filter(r => rowStatus(r) === 'warning').length;
   const ok = importRows.length - warnings;
+  // Rows whose SKU already appeared earlier in the file — the server refuses these, so say so up front.
+  const seenSkus = new Set();
+  const duplicateRows = importRows.filter(r => {
+    const k = (r.sku || '').trim().toLowerCase();
+    if (!k) return false;
+    if (seenSkus.has(k)) return true;
+    seenSkus.add(k);
+    return false;
+  });
 
   const loadCsvFile = (file) => {
     setFileError(null);
@@ -164,16 +184,30 @@ export default function ImportWizard({ onComplete }) {
     const failures = [];
     for (const row of importRows) {
       try {
-        const product = await post('/products', {
+        const payload = {
           name: row.name || null,
           sku: row.sku || null,
           category: row.category || null,
           sellingPrice: row.price ? parseFloat(row.price) : null,
-        });
+          costPrice: row.costPrice ? parseFloat(row.costPrice) : null,
+          size: row.size || null,
+          color: row.color || null,
+        };
+        let product;
+        try {
+          product = await post('/products', payload);
+        } catch (err) {
+          // Same name but a different SKU is a size/colour variant, not a duplicate.
+          const existing = err.data?.existingProduct;
+          const isVariant = err.data?.error === 'duplicate_name' && row.sku
+            && (existing?.sku || '').toLowerCase() !== row.sku.trim().toLowerCase();
+          if (!isVariant) throw err;
+          product = await post('/products', { ...payload, forceCreate: true });
+        }
         await post('/stock-lots', {
           productId: product.id,
-          quantity: row.qty ? parseInt(row.qty, 10) : null,
-          quantityCertainty: row.qty ? 'approximate' : 'unknown',
+          quantity: isValidQty(row.qty) ? parseInt(row.qty, 10) : null,
+          quantityCertainty: isValidQty(row.qty) ? 'approximate' : 'unknown',
           source: 'import',
           confidenceState: 'imported_unverified',
         });
@@ -184,11 +218,11 @@ export default function ImportWizard({ onComplete }) {
     }
     setImporting(false);
     if (failures.length > 0) {
-      const extra = failures.length > 3 ? ` and ${failures.length - 3} more` : '';
-      setImportError(
-        `Imported ${created} of ${importRows.length} rows. Skipped: ${failures.slice(0, 3).map(f => `${f.row} (${f.message})`).join('; ')}${extra}.`
-      );
-      if (created === 0) return;
+      // Stay on this screen so the owner sees exactly which rows were NOT imported.
+      setImportedCount(created);
+      setImportFailures(failures);
+      setImportError(`Imported ${created} of ${importRows.length} rows. ${failures.length} row(s) were skipped:`);
+      return;
     }
     onComplete();
   };
@@ -303,7 +337,7 @@ export default function ImportWizard({ onComplete }) {
                       style={inputStyle}
                     >
                       <option value="">-- skip --</option>
-                      {FIELDS.map(f => <option key={f} value={f}>{f}</option>)}
+                      {FIELDS.map(f => <option key={f} value={f}>{fieldLabel(f)}</option>)}
                     </select>
                   )}
                 </div>
@@ -367,8 +401,8 @@ export default function ImportWizard({ onComplete }) {
                     <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'var(--font-mono)', color: row.sku ? 'var(--text-secondary)' : 'var(--danger)' }}>
                       {row.sku || '—'}
                     </td>
-                    <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'var(--font-mono)', color: row.qty ? 'var(--text-secondary)' : 'var(--warning)' }}>
-                      {row.qty || '?'}
+                    <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'var(--font-mono)', color: isValidQty(row.qty) ? 'var(--text-secondary)' : 'var(--warning)' }}>
+                      {isValidQty(row.qty) ? row.qty : (row.qty ? `${row.qty} ⚠` : '?')}
                     </td>
                     <td style={{ padding: '10px 14px', fontSize: 12, fontFamily: 'var(--font-mono)', color: row.price ? 'var(--text-secondary)' : 'var(--warning)' }}>
                       {row.price ? `₹${row.price}` : '?'}
@@ -398,18 +432,37 @@ export default function ImportWizard({ onComplete }) {
             </div>
           </div>
 
+          {duplicateRows.length > 0 && importFailures.length === 0 && (
+            <div style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--warning-dim)', border: '1px solid rgba(232,169,79,0.2)', borderRadius: 'var(--radius)', fontSize: 12, color: 'var(--text-secondary)' }}>
+              {duplicateRows.length} row(s) repeat a SKU that appears earlier in your file ({duplicateRows.slice(0, 3).map(r => r.sku).join(', ')}{duplicateRows.length > 3 ? '…' : ''}) and will be skipped. Combine them into one row first if you want their quantities added together.
+            </div>
+          )}
           {importError && (
             <div style={{ marginBottom: 16, padding: '10px 14px', background: 'var(--danger-dim)', border: '1px solid rgba(232,90,79,0.25)', borderRadius: 'var(--radius)', fontSize: 13, color: 'var(--danger)' }}>
               {importError}
+              {importFailures.length > 0 && (
+                <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+                  {importFailures.slice(0, 10).map((f, i) => <li key={i}>{f.row} — {f.message}</li>)}
+                  {importFailures.length > 10 && <li>…and {importFailures.length - 10} more</li>}
+                </ul>
+              )}
             </div>
           )}
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-ghost" onClick={() => setStep(1)} disabled={importing}>Back</button>
-            <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={handleImport} disabled={importing || importRows.length === 0}>
-              {importing
-                ? <><Loader size={14} style={{ animation: 'spin 0.8s linear infinite' }} /> Importing…</>
-                : <>Import all {importRows.length} records <ArrowRight size={14} /></>}
-            </button>
+            {importFailures.length > 0 ? (
+              <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={() => (importedCount > 0 ? onComplete() : setImportFailures([]))}>
+                {importedCount > 0 ? <>Continue with {importedCount} imported <ArrowRight size={14} /></> : 'Try again'}
+              </button>
+            ) : (
+              <>
+                <button className="btn btn-ghost" onClick={() => setStep(1)} disabled={importing}>Back</button>
+                <button className="btn btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={handleImport} disabled={importing || importRows.length === 0}>
+                  {importing
+                    ? <><Loader size={14} style={{ animation: 'spin 0.8s linear infinite' }} /> Importing…</>
+                    : <>Import all {importRows.length} records <ArrowRight size={14} /></>}
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}

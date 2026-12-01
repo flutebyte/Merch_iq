@@ -31,6 +31,7 @@ export default function ProductDetail({ product, onBack, onUpdate }) {
     name:     product.name     || '',
     sku:      product.sku      || '',
     price:    product.price    != null ? String(product.price) : '',
+    costPrice: product.costPrice != null ? String(parseFloat(product.costPrice)) : '',
     category: product.category || '',
     size:     product.size     || '',
     color:    product.color    || '',
@@ -105,6 +106,9 @@ export default function ProductDetail({ product, onBack, onUpdate }) {
         const sp = values.price ? parseFloat(values.price) : null;
         await patch(`/products/${product.id}`, { sellingPrice: sp });
         setLocalMissing(prev => sp ? prev.filter(d => d !== 'price') : prev);
+      } else if (key === 'costPrice') {
+        const cp = values.costPrice ? parseFloat(values.costPrice) : null;
+        await patch(`/products/${product.id}`, { costPrice: cp });
       } else if (key === 'name') {
         const name = values.name.trim() || null;
         await patch(`/products/${product.id}`, { name });
@@ -354,11 +358,42 @@ export default function ProductDetail({ product, onBack, onUpdate }) {
           )}
         </div>
 
+        {/* Cost Price + margin */}
+        <div className="card" style={{ padding: 16 }}>
+          <div style={S.label}>Cost Price</div>
+          {editing === 'costPrice' ? (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input autoFocus value={values.costPrice} onChange={e => setValues(v => ({ ...v, costPrice: e.target.value }))}
+                onKeyDown={e => { if (e.key === 'Enter') handleSave('costPrice'); if (e.key === 'Escape') { setEditing(''); setSaveError(null); } }}
+                placeholder="0" type="number" min="0" style={S.input} />
+              <button className="btn btn-primary" style={S.saveBtn} disabled={saving} onClick={() => handleSave('costPrice')}>
+                {saving ? <Loader size={12} style={S.spin} /> : 'Save'}
+              </button>
+              <button className="btn btn-ghost" style={S.cancelBtn} disabled={saving} onClick={() => { setEditing(''); setSaveError(null); }}>✕</button>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: 18, fontWeight: 600, fontFamily: 'var(--font-mono)', color: values.costPrice ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                  {values.costPrice ? fmt(parseFloat(values.costPrice)) : '—'}
+                </span>
+                <button onClick={() => { setEditing('costPrice'); setSaveError(null); }} style={S.editBtn}><Edit2 size={13} /></button>
+              </div>
+              {values.costPrice && values.price && parseFloat(values.price) > 0 && (
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Margin {fmt(parseFloat(values.price) - parseFloat(values.costPrice))} per unit
+                  {' '}({Math.round(((parseFloat(values.price) - parseFloat(values.costPrice)) / parseFloat(values.price)) * 100)}%)
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
         {/* Total Quantity */}
         <div className="card" style={{ padding: 16 }}>
           <div style={S.label}>Total Quantity</div>
           <div style={{ fontSize: 18, fontWeight: 600, fontFamily: 'var(--font-mono)', color: totalQty > 0 ? 'var(--text-primary)' : 'var(--warning)' }}>
-            {totalQty || '—'}
+            {localLots.some(l => l.quantity != null) ? totalQty : '—'}
           </div>
           {localLots.length > 1 && (
             <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{localLots.length} variants · edit below</div>

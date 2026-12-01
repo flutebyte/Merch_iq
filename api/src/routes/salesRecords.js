@@ -52,6 +52,27 @@ router.post('/', async (req, res, next) => {
     const product = await prisma.product.findFirst({ where: { id: productId, brandId: req.brandId } });
     if (!product) return res.status(404).json({ error: 'product not found' });
 
+    const qtySold = parseInt(quantity, 10);
+
+    // Oversell guard: when no specific lot is named, check the product's total
+    // known stock. The owner can confirm with force:true (e.g. their count was wrong).
+    if (!stockLotId && !req.body.force) {
+      const lots = await prisma.stockLot.findMany({
+        where: { productId, brandId: req.brandId, quantity: { not: null } },
+        select: { quantity: true },
+      });
+      if (lots.length > 0) {
+        const available = lots.reduce((sum, l) => sum + Math.max(l.quantity, 0), 0);
+        if (qtySold > available) {
+          return res.status(409).json({
+            error: 'insufficient_stock',
+            message: `Only ${available} in stock for "${product.name || product.sku}", but you're recording ${qtySold}.`,
+            available,
+          });
+        }
+      }
+    }
+
     const result = await prisma.$transaction(async (tx) => {
       // Create sale record
       const sale = await tx.salesRecord.create({
@@ -117,6 +138,33 @@ router.post('/', async (req, res, next) => {
           if (newQty < 0) {
             console.warn(`[sales] Negative stock for lot ${stockLotId}: ${newQty}`);
           }
+        }
+      }
+
+      // No lot named (e.g. the manual-sale form): take the units out of the
+      // product's lots, oldest first, so stock levels actually go down.
+      if (!stockLotId) {
+        const lots = await tx.stockLot.findMany({
+          where: { productId, brandId: req.brandId, quantity: { not: null } },
+          orderBy: { createdAt: 'asc' },
+        });
+        let remaining = qtySold;
+        for (const lot of lots) {
+          if (remaining <= 0) break;
+          const take = Math.min(Math.max(lot.quantity, 0), remaining);
+          if (take <= 0) continue;
+          updatedLot = await tx.stockLot.update({
+            where: { id: lot.id },
+            data: { quantity: lot.quantity - take, version: { increment: 1 } },
+          });
+          await writeEvent(tx, {
+            brandId: req.brandId,
+            stockLotId: lot.id,
+            eventType: 'sale',
+            payload: { saleId: sale.id, quantity: take, price, channel, lotQuantityAfter: lot.quantity - take },
+            userId: req.userId,
+          });
+          remaining -= take;
         }
       }
 
