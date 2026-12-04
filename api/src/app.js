@@ -60,7 +60,21 @@ app.use('/dev-uploads', (req, res, next) => {
   next();
 }, express.static(path.join(__dirname, '../public/dev-uploads')));
 
+// Liveness: process is up. Readiness (/health/db): database also answers.
 app.get('/health', (req, res) => res.json({ ok: true }));
+app.get('/health/db', async (req, res) => {
+  const prisma = require('./db');
+  const started = Date.now();
+  try {
+    await Promise.race([
+      prisma.$queryRaw`SELECT 1`,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('db timeout')), 5000)),
+    ]);
+    res.json({ ok: true, db: 'up', ms: Date.now() - started });
+  } catch (err) {
+    res.status(503).json({ ok: false, db: 'down', error: err.message });
+  }
+});
 
 app.use('/auth',              authRoutes);
 app.use('/brands',            brandRoutes);

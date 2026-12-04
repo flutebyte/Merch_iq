@@ -1,0 +1,21 @@
+name: Uptime monitor
+
+# Pings the hosted API and frontend every 10 minutes. A failed run emails the
+# repo owner via GitHub's normal failed-workflow notifications. The ping also
+# keeps the Render free-tier API from spinning down after 15 min idle.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: API liveness
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 60 https://merch-iq-api.onrender.com/health
+      - name: API database
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 60 https://merch-iq-api.onrender.com/health/db
+      - name: Frontend
+        run: curl -fsS --retry 3 --retry-delay 20 --max-time 60 -o /dev/null https://merch-iq-app.onrender.com
